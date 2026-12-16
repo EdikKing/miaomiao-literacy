@@ -1,0 +1,30 @@
+{
+  "id": "./",
+  "name": "喵喵识字 · 看图选字",
+  "short_name": "喵喵识字",
+  "description": "听读音，看图片，和小猫一起认汉字。",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#aff0ff",
+  "background_color": "#c5f4fd",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}

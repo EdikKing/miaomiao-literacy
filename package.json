@@ -1,0 +1,10 @@
+{
+  "name": "miaomiao-literacy",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "lan": "node server.mjs --lan",
+    "build": "node build.mjs"
+  }
+}
