@@ -19,6 +19,25 @@ const sound = (() => {
   const clips = new Map();
   let ctx, music, voice, timer, slot = 0, time, enabled = true, reading = false, serial = 0;
   const player = new Audio();
+  // iPadOS 的桌面模式会报告 MacIntel。旧版 Safari 没有 Audio Session API。
+  const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let playbackSession = false;
+
+  function resumeAudio() {
+    if (document.hidden) return;
+    // 在首次点按时先选媒体播放通道，再创建或恢复 Web Audio。
+    try {
+      const session = navigator.audioSession;
+      if (session && session.type !== 'playback') session.type = 'playback';
+      playbackSession = session?.type === 'playback';
+    } catch {
+      playbackSession = false;
+    }
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') {
+      ctx.resume().catch(() => console.warn('音频暂停，下一次点按时重试'));
+    }
+  }
 
   function note(output, midi, start, length, volume, type = 'sine', ratio = 1) {
     const osc = ctx.createOscillator(), envelope = ctx.createGain();
@@ -72,16 +91,22 @@ const sound = (() => {
     }
   }
   function unlock() {
+    resumeAudio();
     const Engine = window.AudioContext || window.webkitAudioContext;
     if (!Engine) return;
-    if (!ctx) {
-      ctx = new Engine();
+    if (!ctx || ctx.state === 'closed') {
+      try {
+        ctx = new Engine();
+      } catch {
+        ctx = null;
+        return;
+      }
       music = ctx.createGain();
       music.gain.value = 0;
       music.connect(ctx.destination);
       setMusic(enabled);
+      resumeAudio();
     }
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
 
   function stop() {
@@ -91,11 +116,13 @@ const sound = (() => {
       voice.stop();
       voice = null;
     }
+    player.onended = player.onerror = null;
     player.pause();
     reading = false;
     level();
   }
   async function speak(id) {
+    if (document.hidden) return;
     stop();
     const ticket = serial;
     const url = 'assets/voice/' + id + '.mp3';
@@ -107,13 +134,23 @@ const sound = (() => {
       reading = false;
       level();
     };
+    function playMedia() {
+      // 在用户手势内直接播放，避免等待被 Safari 挂起的音频上下文。
+      player.src = url;
+      player.onended = end;
+      player.onerror = end;
+      player.play().catch(end);
+    }
+    if (!ctx || ctx.state !== 'running' || (appleTouch && !playbackSession)) {
+      return playMedia();
+    }
     try {
-      if (!ctx) throw new Error('HTMLAudio');
       if (!clips.has(id)) {
         clips.set(id, fetch(url).then(r => r.arrayBuffer()).then(bytes => ctx.decodeAudioData(bytes)));
       }
       const clip = await clips.get(id);
       if (ticket !== serial) return;
+      if (ctx.state !== 'running') return playMedia();
       voice = ctx.createBufferSource();
       voice.buffer = clip;
       voice.connect(ctx.destination);
@@ -122,13 +159,11 @@ const sound = (() => {
     } catch {
       if (ticket !== serial) return;
       clips.delete(id);
-      player.src = url;
-      player.onended = player.onerror = end;
-      player.play().catch(end);
+      playMedia();
     }
   }
   function chime(final = false) {
-    if (!ctx) return;
+    if (ctx?.state !== 'running') return;
     const notes = final ? [72,76,79,84] : [79,84];
     notes.forEach((key, i) => note(ctx.destination, key, ctx.currentTime + i * .105, .44, .064));
   }
@@ -136,10 +171,9 @@ const sound = (() => {
     if (document.hidden) {
       stop();
       ctx?.suspend().catch(() => {});
-    } else {
-      ctx?.resume().catch(() => {});
-    }
+    } else if (ctx) resumeAudio();
   });
+  window.addEventListener('pageshow', () => { if (ctx) resumeAudio() });
   return { setMusic, unlock, speak, chime, stop };
 })();
 

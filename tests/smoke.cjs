@@ -20,7 +20,7 @@ try{
    const start=AudioBufferSourceNode.prototype.start;
    AudioBufferSourceNode.prototype.start=function(...args){measure.voices.push(this.buffer.duration);return start.apply(this,args)};
  });
- await p.goto('http://127.0.0.1:4173/');
+ await p.goto(process.env.GAME_URL || 'http://127.0.0.1:4173/');
  await p.evaluate(()=>navigator.serviceWorker.ready);
  await p.waitForFunction(()=>navigator.serviceWorker.controller!=null);
  let session=await c.newCDPSession(p);
@@ -143,6 +143,35 @@ try{
  await p.locator('#filter').selectOption('动物');
  assert.equal(await p.locator('#library .earned').count(),2);
  console.log('All categories, practice, two full rounds and migrated progress OK');
+ // 模拟 iPad 上的媒体通道选择和无法恢复的 Web Audio，保持离线。
+ await p.addInitScript(()=>{
+   const session={type:'auto'};
+   Object.defineProperty(navigator,'audioSession',{value:session});
+   const Base=AudioContext;
+   window.AudioContext=class extends Base {
+     constructor(){super(); window.sessionAtStart=session.type}
+     get state(){return 'interrupted'}
+     resume(){return Promise.reject(new Error('Interrupted'))}
+   };
+   const play=HTMLMediaElement.prototype.play;
+   HTMLMediaElement.prototype.play=function(){
+     this.onplaying=()=>{window.playedUrl=this.currentSrc};
+     return play.call(this);
+   };
+ });
+ await p.reload({waitUntil:'networkidle'});
+ await tap('#listen');
+ await p.waitForFunction(()=>window.playedUrl);
+ assert.equal(await p.evaluate(()=>window.sessionAtStart),'playback');
+ assert.equal(await p.evaluate(()=>window.playedUrl.endsWith('/voice/'+questions[index]+'.mp3')),true);
+ const probe=await p.evaluate(async()=>{
+   const r=await fetch('assets/voice/cat.mp3',{headers:{Range:'bytes=0-1'}});
+   return [r.status,r.headers.get('Content-Range'),(await r.arrayBuffer()).byteLength];
+ });
+ assert.equal(probe[0],206);
+ assert.match(probe[1],/^bytes 0-1\/\d+$/);
+ assert.equal(probe[2],2);
+ console.log('Playback session, interrupted audio fallback and offline MP3 ranges OK');
  console.log('errors',errors);assert.equal(errors.length,0);
  assert.equal(issues.length,0);
 } finally {await browser.close()}
